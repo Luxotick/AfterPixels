@@ -7,6 +7,7 @@
 #include "utils.h"
 #include "render.h"
 #include "xp.h"
+#include "drone_data.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -52,15 +53,15 @@ typedef struct {
 } WeaponDefaults;
 
 static const WeaponDefaults k_weapon_defaults[WEAPON_TYPE_COUNT] = {
-    /* ORB      */ { 1.0f,   20, 200.0f, 0, 1 },
-    /* SPREAD   */ { 1.5f,   12, 180.0f, 1, 3 },
-    /* ORBIT    */ { 0.05f,   8,   0.0f, 99, 4 },
-    /* CHAIN    */ { 1.2f,   18, 220.0f, 0, 1 },
-    /* BOMB     */ { 2.5f,   40,  80.0f, 0, 1 },
-    /* AURA     */ { 0.5f,   10,   0.0f, 0, 0 },
-    /* RICOCHET */ { 1.3f,   15, 190.0f, 0, 1 },
-    /* DRONE    */ { 0.03f,  12, 200.0f, 0, 2 },
-    /* LASER    */ { 3.0f,   80, 500.0f, 5, 1 },
+    /* ORB      */ { 0.85f,  28, 230.0f, 0, 1 },
+    /* SPREAD   */ { 1.2f,   18, 210.0f, 1, 3 },
+    /* ORBIT    */ { 0.04f,  12,   0.0f, 99, 4 },
+    /* CHAIN    */ { 1.0f,   25, 250.0f, 0, 1 },
+    /* BOMB     */ { 2.2f,   60,  90.0f, 0, 1 },
+    /* AURA     */ { 0.4f,   16,   0.0f, 0, 0 },
+    /* RICOCHET */ { 1.1f,   22, 220.0f, 0, 1 },
+    /* DRONE    */ { 0.3f,   12, 200.0f, 0, 2 },
+    /* LASER    */ { 2.5f,  120, 550.0f, 5, 1 },
 };
 
 /* ── Init ───────────────────────────────────────────────────────────────── */
@@ -310,10 +311,11 @@ static void fire_bomb(Weapon *w, float px, float py) {
                                    dx * w->proj_speed, dy * w->proj_speed,
                                    dmg, 0);
         if (p) {
-            p->flags = PROJ_FLAG_BOMB;
+            p->flags      = PROJ_FLAG_BOMB;
             p->fuse_timer = w->fuse_time;
             p->aoe_radius = w->aoe_radius;
-            p->lifetime = w->fuse_time + 0.5f;
+            p->lifetime   = w->fuse_time + 0.5f;
+            p->sprite_id  = 4;  /* bomb sprite */
         }
     }
 }
@@ -365,23 +367,21 @@ static void fire_ricochet(Weapon *w, float px, float py) {
 }
 
 static void fire_drone(Weapon *w, float px, float py) {
-    /* Drones orbit the player and fire independently */
-    w->drone_angle += 0.04f;
+    /* Advance orbit angle: rotate drones around player */
+    w->drone_angle += 0.08f;
     if (w->drone_angle > 6.2832f) w->drone_angle -= 6.2832f;
 
     float orbit_r = 50.0f;
     int drone_count = w->proj_count;
     float angle_step = 6.2832f / drone_count;
 
-    w->drone_fire_timer += w->cooldown; /* cooldown already accumulated */
-
+    /* Each call to fire_drone fires one bullet per drone — rate is
+     * controlled by w->cooldown in weapon_update_all (already correct). */
     for (int d = 0; d < drone_count; d++) {
         float angle = w->drone_angle + d * angle_step;
         float dx = px + cosf(angle) * orbit_r;
         float dy = py + sinf(angle) * orbit_r;
 
-        /* Each drone fires at nearest enemy every ~0.8s */
-        /* We fire one volley per drone per weapon fire */
         Enemy *target = find_nearest_enemy(dx, dy);
         if (!target) continue;
 
@@ -390,8 +390,32 @@ static void fire_drone(Weapon *w, float px, float py) {
         vec2_normalize(&tdx, &tdy);
 
         int dmg = apply_crit(w, w->damage);
-        proj_spawn(dx, dy, tdx * w->proj_speed, tdy * w->proj_speed,
-                   dmg, w->piercing);
+        Projectile *bullet = proj_spawn(dx, dy, tdx * w->proj_speed, tdy * w->proj_speed,
+                                        dmg, w->piercing);
+        if (bullet) bullet->sprite_id = 2;  /* pizza.png */
+    }
+}
+
+void weapon_draw_drones(float px, float py) {
+    for (int i = 0; i < MAX_WEAPONS; i++) {
+        Weapon *w = &g_weapons[i];
+        if (!w->active || w->type != WEAPON_DRONE) continue;
+
+        float orbit_r = 50.0f;
+        int drone_count = w->proj_count;
+        float angle_step = 6.2832f / drone_count;
+
+        for (int d = 0; d < drone_count; d++) {
+            float angle = w->drone_angle + d * angle_step;
+            float ddx = w2sx(px) + cosf(angle) * w2ss(orbit_r);
+            float ddy = w2sy(py) + sinf(angle) * w2ss(orbit_r);
+
+            /* Draw drone body at native pixel size (no size scaling) */
+            render_sprite_static(drone_texture_data,
+                                 DRONE_TEX_W, DRONE_TEX_H,
+                                 DRONE_IMG_W, DRONE_IMG_H,
+                                 ddx, ddy);
+        }
     }
 }
 
@@ -415,8 +439,9 @@ static void fire_laser(Weapon *w, float px, float py) {
                                    dx * w->proj_speed, dy * w->proj_speed,
                                    dmg, w->piercing);
         if (p) {
-            p->flags = PROJ_FLAG_LASER;
-            p->lifetime = 1.5f;
+            p->flags     = PROJ_FLAG_LASER;
+            p->lifetime  = 1.5f;
+            p->sprite_id = 3;  /* mermi animated sprite */
         }
     }
 }
@@ -589,21 +614,23 @@ void passive_draw_all(float px, float py) {
 
         switch (p->type) {
             case PASSIVE_DAMAGE_AURA: {
-                /* Faint circle around player */
-                float r = 40.0f + p->level * 5.0f;
-                render_circle(px, py, r, 0x220044FF, 16);
+                float r = w2ss(40.0f + p->level * 5.0f);
+                render_circle(w2sx(px), w2sy(py), r, 0x220044FF, 16);
                 break;
             }
             case PASSIVE_ORBIT_SHARDS: {
                 int shard_count = 3 + p->level / 3;
                 if (shard_count > 8) shard_count = 8;
-                float orbit_r = 35.0f;
+                float orbit_r = w2ss(35.0f);
                 float angle_step = 6.2832f / shard_count;
+                float csx = w2sx(px);
+                float csy = w2sy(py);
                 for (int s = 0; s < shard_count; s++) {
                     float angle = p->orbit_angle + s * angle_step;
-                    int sx = (int)(px + cosf(angle) * orbit_r);
-                    int sy = (int)(py + sinf(angle) * orbit_r);
-                    render_rect_i(sx - 2, sy - 2, 4, 4, COLOR_MAGENTA);
+                    int sx = (int)(csx + cosf(angle) * orbit_r);
+                    int sy = (int)(csy + sinf(angle) * orbit_r);
+                    int ss = (int)(w2ss(2.0f)); if (ss < 1) ss = 1;
+                    render_rect_i(sx - ss, sy - ss, ss*2, ss*2, COLOR_MAGENTA);
                 }
                 break;
             }

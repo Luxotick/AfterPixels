@@ -8,10 +8,10 @@
 /* Maximum simultaneous enemies (object pool size) */
 #define MAX_ENEMIES 128
 
-/* Enemy collision radius by type */
-#define ENEMY_RADIUS_NORMAL  8.0f
-#define ENEMY_RADIUS_FAST    6.0f
-#define ENEMY_RADIUS_TANK   14.0f
+/* Enemy collision radius (world px = screen px at zoom=1.0) */
+#define ENEMY_RADIUS_NORMAL   5.0f   /* 10×10 px on screen — smaller than player */
+#define ENEMY_RADIUS_FAST     3.0f   /*  6×6 px  — fastest, smallest */
+#define ENEMY_RADIUS_TANK     9.0f   /* 18×18 px — big slow tank */
 
 typedef enum {
     ENEMY_NORMAL = 0,  /* Balanced stats */

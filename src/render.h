@@ -85,4 +85,28 @@ void render_orb_begin(void);
 void render_orb_draw(float cx, float cy, int frame);
 void render_orb_end(void);
 
+/* Begin/end batched mermi (laser bullet) sprite drawing */
+void render_mermi_begin(void);
+void render_mermi_draw(float cx, float cy, int frame, float angle);
+void render_mermi_end(void);
+
+/* Bomb sprite batch: idle (8x8, 2-frame) or explosion (16x16) */
+void render_bomb_begin(void);
+void render_bomb_draw(float cx, float cy, int frame, int is_exploding);
+void render_bomb_end(void);
+
+/*
+ * Static (non-animated) textured sprite.
+ *   tex_data : RGBA pixel data (aligned(16))
+ *   tex_w    : texture width  (must be POT, e.g. 16)
+ *   tex_h    : texture height (must be POT, e.g. 16)
+ *   img_w    : actual image width  (draw size, e.g. 16)
+ *   img_h    : actual image height (draw size, e.g. 16)
+ *   cx, cy   : center position on screen
+ */
+void render_sprite_static(const unsigned char *tex_data,
+                          int tex_w, int tex_h,
+                          int img_w, int img_h,
+                          float cx, float cy);
+
 #endif /* RENDER_H */

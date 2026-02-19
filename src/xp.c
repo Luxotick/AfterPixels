@@ -47,14 +47,18 @@ int xp_update_range(float px, float py, float range) {
 void xp_draw_all(void) {
     for (int i = 0; i < MAX_GEMS; i++) {
         if (!g_gems[i].active) continue;
-        /* Only draw if on screen */
-        if (g_gems[i].x < 0 || g_gems[i].x > SCREEN_W) continue;
-        if (g_gems[i].y < 0 || g_gems[i].y > SCREEN_H) continue;
+        /* Camera+zoom space position */
+        float sx = w2sx(g_gems[i].x);
+        float sy = w2sy(g_gems[i].y);
+        int gs = (int)(w2ss(4.0f)); if (gs < 1) gs = 1;
+        /* Only draw if in viewport */
+        if (sx < -gs || sx > SCREEN_W + gs) continue;
+        if (sy < -gs || sy > SCREEN_H + gs) continue;
 
-        /* Small cyan diamond shape (two overlapping rects rotated) */
-        int gx = (int)g_gems[i].x;
-        int gy = (int)g_gems[i].y;
-        render_rect_i(gx - 3, gy - 1, 6, 3, COLOR_CYAN);
-        render_rect_i(gx - 1, gy - 3, 2, 6, COLOR_CYAN);
+        /* Small cyan diamond shape */
+        int gx = (int)sx;
+        int gy = (int)sy;
+        render_rect_i(gx - gs, gy - 1,  gs*2, (gs > 1 ? 2 : 1), COLOR_CYAN);
+        render_rect_i(gx - 1,  gy - gs, (gs > 1 ? 2 : 1), gs*2, COLOR_CYAN);
     }
 }

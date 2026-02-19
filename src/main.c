@@ -123,6 +123,16 @@ static float      g_elapsed     = 0.0f;   /* Total play time in seconds */
 static int        g_pending_lvl = 0;      /* Pending level-ups to process */
 static int        g_upgrade_cursor = 0;   /* Selected upgrade (0-3) */
 
+/* ── Camera state ───────────────────────────────────────────────────────── */
+/* These are read as extern by all draw functions via utils.h */
+float g_cam_x = 0.0f;
+float g_cam_y = 0.0f;
+float g_zoom  = 0.6f; /* 0.6 = shows ~800x453 world units — more breathing room */
+
+/* ── Debug panel state ──────────────────────────────────────────────────── */
+static int g_debug_active  = 0;
+static int g_debug_weapon_sel = 0;  /* Selected weapon type index (0..WEAPON_TYPE_COUNT-1) */
+
 /* ── Collision: projectiles vs enemies ──────────────────────────────────── */
 
 static void resolve_proj_enemy_collisions(void) {
@@ -133,23 +143,33 @@ static void resolve_proj_enemy_collisions(void) {
         /* BOMB: check if fuse expired, then explode */
         if (p->flags & PROJ_FLAG_BOMB) {
             if (p->fuse_timer <= 0.0f) {
-                /* AOE damage to all enemies in radius */
-                float r_sq = p->aoe_radius * p->aoe_radius;
-                for (int ei = 0; ei < MAX_ENEMIES; ei++) {
-                    Enemy *e = &g_enemies[ei];
-                    if (!e->active) continue;
-                    float dx = e->x - p->x;
-                    float dy = e->y - p->y;
-                    if (dx * dx + dy * dy < r_sq) {
-                        e->hp -= p->damage;
-                        if (e->hp <= 0) {
-                            e->hp = 0;
-                            g_player.kills++;
-                            enemy_kill(e);
+                /* 
+                 * AOE damage to all enemies in radius.
+                 * We use a specific fuse_timer value (-1.0f) to mark that 
+                 * damage has already been applied, while keeping it active
+                 * for the explosion visual.
+                 */
+                if (p->fuse_timer > -0.5f) {
+                    float r_sq = p->aoe_radius * p->aoe_radius;
+                    for (int ei = 0; ei < MAX_ENEMIES; ei++) {
+                        Enemy *e = &g_enemies[ei];
+                        if (!e->active) continue;
+                        float dx = e->x - p->x;
+                        float dy = e->y - p->y;
+                        if (dx * dx + dy * dy < r_sq) {
+                            e->hp -= p->damage;
+                            if (e->hp <= 0) {
+                                e->hp = 0;
+                                g_player.kills++;
+                                enemy_kill(e);
+                            }
                         }
                     }
+                    p->fuse_timer = -1.0f; /* Mark damage applied */
                 }
-                p->active = 0;
+                
+                /* Deactivate only when lifetime expires (shows explosion) */
+                if (p->lifetime <= 0.0f) p->active = 0;
             }
             continue;
         }
@@ -401,9 +421,46 @@ static void update_playing(float dt) {
         g_state = GAME_STATE_GAMEOVER;
     }
 
-    /* START = pause to menu (optional: could add pause state) */
-    if (input_pressed(PSP_CTRL_SELECT)) {
+    /* SELECT = pause to menu */
+    if (input_pressed(PSP_CTRL_SELECT) && !input_held(PSP_CTRL_LTRIGGER)) {
         g_state = GAME_STATE_MENU;
+    }
+
+    /* ── Camera update: follow player freely (infinite world) ──────────── */
+    /* With zoom, camera origin = player position - half viewport in world units */
+    g_cam_x = g_player.x - (SCREEN_W * 0.5f) / g_zoom;
+    g_cam_y = g_player.y - (SCREEN_H * 0.5f) / g_zoom;
+
+    /* ── Debug panel input (L + SELECT to toggle) ──────────────────────── */
+    if (input_held(PSP_CTRL_LTRIGGER) && input_pressed(PSP_CTRL_SELECT)) {
+        g_debug_active = !g_debug_active;
+    }
+    if (g_debug_active) {
+        /* D-pad left/right: cycle weapon type */
+        if (input_pressed(PSP_CTRL_LEFT)) {
+            g_debug_weapon_sel--;
+            if (g_debug_weapon_sel < 0) g_debug_weapon_sel = WEAPON_TYPE_COUNT - 1;
+        }
+        if (input_pressed(PSP_CTRL_RIGHT)) {
+            g_debug_weapon_sel++;
+            if (g_debug_weapon_sel >= WEAPON_TYPE_COUNT) g_debug_weapon_sel = 0;
+        }
+        /* Triangle: give weapon (or add if not owned) */
+        if (input_pressed(PSP_CTRL_TRIANGLE)) {
+            if (!weapon_has_type((WeaponType)g_debug_weapon_sel)) {
+                weapon_add((WeaponType)g_debug_weapon_sel);
+            }
+        }
+        /* Square: upgrade existing weapon of that type */
+        if (input_pressed(PSP_CTRL_SQUARE)) {
+            for (int wi = 0; wi < MAX_WEAPONS; wi++) {
+                if (g_weapons[wi].active &&
+                    g_weapons[wi].type == (WeaponType)g_debug_weapon_sel) {
+                    weapon_upgrade(wi);
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -412,13 +469,48 @@ static void draw_playing(void) {
     xp_draw_all();
     enemy_draw_all();
     proj_draw_all();
+    weapon_draw_drones(g_player.x, g_player.y);
     passive_draw_all(g_player.x, g_player.y);
     player_draw(&g_player);
 
-    /* HUD */
+    /* HUD (screen-space, no camera offset) */
     render_hpbar(g_player.hp, g_player.max_hp);
     render_xpbar(g_player.xp, g_player.xp_to_next, g_player.level);
     render_hud(g_elapsed, g_player.level, g_player.kills);
+
+    /* ── Debug panel overlay ─────────────────────────────────────────────── */
+    if (g_debug_active) {
+        static const char *k_wnames[WEAPON_TYPE_COUNT] = {
+            "Orb","Spread","Orbit","Chain","Bomb","Aura","Ricochet","Drone","Laser"
+        };
+        int owned = weapon_has_type((WeaponType)g_debug_weapon_sel);
+
+        /* Find level if owned */
+        int wlevel = 0;
+        for (int wi = 0; wi < MAX_WEAPONS; wi++) {
+            if (g_weapons[wi].active && g_weapons[wi].type == (WeaponType)g_debug_weapon_sel) {
+                wlevel = g_weapons[wi].level;
+                break;
+            }
+        }
+
+        /* Panel background */
+        int px = SCREEN_W - 160, py = 30;
+        render_rect_i(px, py, 155, 80, 0xCC111133);
+        render_rect_i(px, py, 155, 2, COLOR_YELLOW);
+        render_rect_i(px, py + 78, 155, 2, COLOR_YELLOW);
+
+        render_text(px + 4, py + 4,  COLOR_YELLOW, "[DEBUG]");
+        render_text(px + 4, py + 16, COLOR_WHITE,  "< %s >", k_wnames[g_debug_weapon_sel]);
+        if (owned)
+            render_text(px + 4, py + 28, COLOR_GREEN,  "Owned  Lv%d", wlevel);
+        else
+            render_text(px + 4, py + 28, COLOR_GRAY,   "Not owned");
+        render_text(px + 4, py + 44, COLOR_CYAN,   "Tri=Give  Sq=Upgrade");
+        render_text(px + 4, py + 56, COLOR_GRAY,   "L+SEL=close panel");
+        render_text(px + 4, py + 66, COLOR_GRAY,   "Slots: %d/%d",
+                    weapon_count_active(), MAX_WEAPONS);
+    }
 }
 
 /* ── Entry point ────────────────────────────────────────────────────────── */

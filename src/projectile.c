@@ -4,6 +4,10 @@
  */
 #include "projectile.h"
 #include "render.h"
+#include "utils.h"
+#include "pizza_data.h"
+#include "bomb_data.h"
+#include <math.h>
 
 Projectile g_projectiles[MAX_PROJECTILES];
 
@@ -62,10 +66,8 @@ void proj_update_all(float dt) {
         p->y += p->vy * dt;
         p->lifetime -= dt;
 
-        /* Deactivate if lifetime expired or off-screen */
-        if (p->lifetime <= 0.0f ||
-            p->x < -20.0f || p->x > SCREEN_W + 20.0f ||
-            p->y < -20.0f || p->y > SCREEN_H + 20.0f) {
+        /* Deactivate only when lifetime expires (infinite world, no OOB culling) */
+        if (p->lifetime <= 0.0f) {
             p->active = 0;
         }
     }
@@ -77,23 +79,76 @@ void proj_draw_all(void) {
     for (int i = 0; i < MAX_PROJECTILES; i++) {
         const Projectile *p = &g_projectiles[i];
         if (!p->active || p->sprite_id != 1) continue;
+        /* Frustum cull */
+        float sx = w2sx(p->x);
+        float sy = w2sy(p->y);
+        if (sx < -16 || sx > SCREEN_W + 16 || sy < -16 || sy > SCREEN_H + 16) continue;
         if (!orbs_found) { render_orb_begin(); orbs_found = 1; }
 
-        /* Animate: 3 frames at ~8 FPS based on projectile age */
-        float age = PROJ_LIFETIME - p->lifetime;
-        int frame = ((int)(age * 8.0f)) % 3;
-        render_orb_draw(p->x, p->y, frame);
+        render_orb_draw(sx, sy, 0);
     }
     if (orbs_found) render_orb_end();
 
-    /* Pass 2: All other projectiles (colored rects) */
+    /* Pass 2: Mermi sprites — animated laser bullets (sprite_id == 3) */
+    int mermi_found = 0;
     for (int i = 0; i < MAX_PROJECTILES; i++) {
         const Projectile *p = &g_projectiles[i];
-        if (!p->active || p->sprite_id == 1) continue;
+        if (!p->active || p->sprite_id != 3) continue;
+        float sx = w2sx(p->x);
+        float sy = w2sy(p->y);
+        if (sx < -16 || sx > SCREEN_W + 16 || sy < -16 || sy > SCREEN_H + 16) continue;
+        if (!mermi_found) { render_mermi_begin(); mermi_found = 1; }
 
-        int px = (int)(p->x - PROJ_RADIUS);
-        int py = (int)(p->y - PROJ_RADIUS);
-        int ps = (int)(PROJ_RADIUS * 2);
+        float age = PROJ_LIFETIME - p->lifetime;
+        int frame = ((int)(age * 6.0f)) % 2;  /* 2-frame animation at ~6fps */
+        float angle = atan2f(p->vy, p->vx);   /* direction of travel */
+        render_mermi_draw(sx, sy, frame, angle);
+    }
+    if (mermi_found) render_mermi_end();
+
+    /* Pass 3: Bomb sprites (sprite_id == 4) */
+    int bomb_found = 0;
+    for (int i = 0; i < MAX_PROJECTILES; i++) {
+        const Projectile *p = &g_projectiles[i];
+        if (!p->active || p->sprite_id != 4) continue;
+        float sx = w2sx(p->x);
+        float sy = w2sy(p->y);
+        if (sx < -16 || sx > SCREEN_W + 16 || sy < -16 || sy > SCREEN_H + 16) continue;
+        if (!bomb_found) { render_bomb_begin(); bomb_found = 1; }
+
+        int is_exploding = (p->fuse_timer <= 0.0f) ? 1 : 0;
+        /* Idle bomb: 2-frame animation at 4fps (wiggling fuse) */
+        float age = (p->flags & PROJ_FLAG_BOMB)
+                    ? (p->fuse_timer > 0 ? (p->fuse_timer * 4.0f) : 0.0f)
+                    : 0.0f;
+        int frame = ((int)age) % BOMB_IDLE_FRAMES;
+        render_bomb_draw(sx, sy, frame, is_exploding);
+    }
+    if (bomb_found) render_bomb_end();
+
+    /* Pass 4: All other projectiles (colored rects or static sprites) */
+    for (int i = 0; i < MAX_PROJECTILES; i++) {
+        const Projectile *p = &g_projectiles[i];
+        if (!p->active || p->sprite_id == 1 || p->sprite_id == 3 || p->sprite_id == 4) continue;
+
+        float sx = w2sx(p->x);
+        float sy = w2sy(p->y);
+        float sr = w2ss(PROJ_RADIUS);
+        /* Frustum cull */
+        if (sx < -sr-8 || sx > SCREEN_W + sr+8 || sy < -sr-8 || sy > SCREEN_H + sr+8) continue;
+
+        /* sprite_id 2 = pizza.png (drone bullets) */
+        if (p->sprite_id == 2) {
+            render_sprite_static(pizza_texture_data,
+                                 PIZZA_TEX_W, PIZZA_TEX_H,
+                                 PIZZA_IMG_W, PIZZA_IMG_H,
+                                 sx, sy);
+            continue;
+        }
+
+        int px = (int)(sx - sr);
+        int py = (int)(sy - sr);
+        int ps = (int)(sr * 2); if (ps < 1) ps = 1;
 
         if (p->flags & PROJ_FLAG_BOMB) {
             unsigned int col = (p->fuse_timer < 0.5f) ? COLOR_RED : COLOR_ORANGE;

@@ -456,3 +456,162 @@ void render_orb_draw(float cx, float cy, int frame) {
 void render_orb_end(void) {
     sceGuDisable(GU_TEXTURE_2D);
 }
+
+/* ── Mermi (laser bullet) sprite renderer ──────────────────────────────── */
+
+#include "mermi_data.h"
+
+void render_mermi_begin(void) {
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, MERMI_TEX_W, MERMI_TEX_H, MERMI_TEX_W,
+                  (const void *)mermi_texture_data);
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+}
+
+void render_mermi_draw(float cx, float cy, int frame, float angle) {
+    if (frame < 0 || frame >= MERMI_FRAME_COUNT) frame = 0;
+
+    float u0 = (float)(frame * MERMI_FRAME_W);
+    float v0 = 0.0f;
+    float u1 = u0 + (float)MERMI_FRAME_W;
+    float v1 = (float)MERMI_FRAME_H;
+
+    float hw = MERMI_FRAME_W * 0.5f;
+    float hh = MERMI_FRAME_H * 0.5f;
+
+    /*
+     * Sprite default faces "north" (up = -Y), but atan2(vy,vx) gives the
+     * angle from the +X axis.  Offset by +PI/2 so that the sprite tip
+     * points in the direction of travel.
+     */
+    float ca = cosf(angle + 1.5707963f);   /* cos(angle + pi/2) */
+    float sa = sinf(angle + 1.5707963f);   /* sin(angle + pi/2) */
+
+    /*
+     * Rotate the four corners of the sprite quad around the center (cx,cy).
+     * Local space corners (before rotation):
+     *   TL = (-hw, -hh),  TR = ( hw, -hh)
+     *   BL = (-hw,  hh),  BR = ( hw,  hh)
+     * Rotation:  x' = x*ca - y*sa + cx
+     *            y' = x*sa + y*ca + cy
+     */
+    /* GU_TRIANGLE_STRIP with UV-textured vertices (no per-vertex color) */
+    TexVertex *v = (TexVertex *)sceGuGetMemory(4 * sizeof(TexVertex));
+
+    /* Top-left */
+    v[0].u = u0; v[0].v = v0;
+    v[0].x = (-hw)*ca - (-hh)*sa + cx;
+    v[0].y = (-hw)*sa + (-hh)*ca + cy;
+    v[0].z = 0;
+
+    /* Top-right */
+    v[1].u = u1; v[1].v = v0;
+    v[1].x = ( hw)*ca - (-hh)*sa + cx;
+    v[1].y = ( hw)*sa + (-hh)*ca + cy;
+    v[1].z = 0;
+
+    /* Bottom-left */
+    v[2].u = u0; v[2].v = v1;
+    v[2].x = (-hw)*ca - ( hh)*sa + cx;
+    v[2].y = (-hw)*sa + ( hh)*ca + cy;
+    v[2].z = 0;
+
+    /* Bottom-right */
+    v[3].u = u1; v[3].v = v1;
+    v[3].x = ( hw)*ca - ( hh)*sa + cx;
+    v[3].y = ( hw)*sa + ( hh)*ca + cy;
+    v[3].z = 0;
+
+    sceGuDrawArray(GU_TRIANGLE_STRIP,
+        GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+        4, 0, v);
+}
+
+void render_mermi_end(void) {
+    sceGuDisable(GU_TEXTURE_2D);
+}
+
+/* ── Bomb / explosion sprite renderer ──────────────────────────────────── */
+
+#include "bomb_data.h"
+
+void render_bomb_begin(void) {
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, BOMB_TEX_W, BOMB_TEX_H, BOMB_TEX_W,
+                  (const void *)bomb_texture_data);
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+}
+
+/*
+ * frame        : 0 or 1 for idle bomb animation
+ * is_exploding : 0 = draw 8x8 idle bomb, 1 = draw 16x16 explosion
+ */
+void render_bomb_draw(float cx, float cy, int frame, int is_exploding) {
+    float u0, v0, u1, v1, hw, hh;
+
+    if (is_exploding) {
+        /* Explosion frame: x=16, y=0, 16x16 */
+        u0 = (float)BOMB_EXPL_X;
+        v0 = 0.0f;
+        u1 = u0 + (float)BOMB_EXPL_W;
+        v1 = (float)BOMB_EXPL_H;
+        hw = BOMB_EXPL_W * 0.5f;
+        hh = BOMB_EXPL_H * 0.5f;
+    } else {
+        /* Idle bomb frames: x = frame*8, y = 0, 8x8 */
+        if (frame < 0 || frame >= BOMB_IDLE_FRAMES) frame = 0;
+        u0 = (float)(frame * BOMB_IDLE_FRAME_W);
+        v0 = 0.0f;
+        u1 = u0 + (float)BOMB_IDLE_FRAME_W;
+        v1 = (float)BOMB_IDLE_FRAME_H;
+        hw = BOMB_IDLE_FRAME_W * 0.5f;
+        hh = BOMB_IDLE_FRAME_H * 0.5f;
+    }
+
+    TexVertex *v = (TexVertex *)sceGuGetMemory(2 * sizeof(TexVertex));
+    v[0].u = u0; v[0].v = v0;
+    v[0].x = cx - hw; v[0].y = cy - hh; v[0].z = 0;
+    v[1].u = u1; v[1].v = v1;
+    v[1].x = cx + hw; v[1].y = cy + hh; v[1].z = 0;
+
+    sceGuDrawArray(GU_SPRITES,
+        GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+        2, 0, v);
+}
+
+void render_bomb_end(void) {
+    sceGuDisable(GU_TEXTURE_2D);
+}
+
+void render_sprite_static(const unsigned char *tex_data,
+                          int tex_w, int tex_h,
+                          int img_w, int img_h,
+                          float cx, float cy) {
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, tex_w, tex_h, tex_w, (const void *)tex_data);
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+
+    float hw = img_w * 0.5f;
+    float hh = img_h * 0.5f;
+
+    TexVertex *v = (TexVertex *)sceGuGetMemory(2 * sizeof(TexVertex));
+    v[0].u = 0.0f;     v[0].v = 0.0f;
+    v[0].x = cx - hw;  v[0].y = cy - hh;  v[0].z = 0;
+    v[1].u = (float)img_w; v[1].v = (float)img_h;
+    v[1].x = cx + hw;  v[1].y = cy + hh;  v[1].z = 0;
+
+    sceGuDrawArray(GU_SPRITES,
+        GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D,
+        2, 0, v);
+
+    sceGuDisable(GU_TEXTURE_2D);
+}

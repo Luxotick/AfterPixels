@@ -6,6 +6,18 @@
 #define UTILS_H
 
 #include <pspuser.h>   /* SceInt64, sceKernelGetSystemTimeWide (user-mode) */
+#include "render.h"
+
+/* ── Camera + zoom ──────────────────────────────────────────────────────── */
+/* Defined in main.c; read by all draw functions.                          */
+extern float g_cam_x;
+extern float g_cam_y;
+extern float g_zoom;   /* < 1 = zoom out, e.g. 0.5 = show 2x world area  */
+
+/* World-to-screen helpers */
+static inline float w2sx(float wx) { return (wx - g_cam_x) * g_zoom; }
+static inline float w2sy(float wy) { return (wy - g_cam_y) * g_zoom; }
+static inline float w2ss(float s)  { return s * g_zoom; }  /* size/radius */
 
 /* ── Timer ─────────────────────────────────────────────────────────────── */
 

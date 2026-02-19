@@ -6,7 +6,7 @@
 #define PLAYER_H
 
 /* Player collision radius (pixels) */
-#define PLAYER_RADIUS   8.0f
+#define PLAYER_RADIUS   8.0f   /* 16×16 px on PSP screen at zoom=1.0 */
 
 /* Starting stats */
 #define PLAYER_START_HP     100

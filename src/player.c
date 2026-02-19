@@ -69,9 +69,7 @@ void player_update(Player *p, float dt) {
     p->x += dx * p->speed * dt;
     p->y += dy * p->speed * dt;
 
-    /* Clamp to screen bounds */
-    p->x = clampf(p->x, PLAYER_RADIUS, SCREEN_W - PLAYER_RADIUS);
-    p->y = clampf(p->y, PLAYER_RADIUS, SCREEN_H - PLAYER_RADIUS);
+    /* No world bounds — infinite world, player roams freely */
 
     /* ── HP Regen ─────────────────────────────────────────────────────── */
     if (p->hp < p->max_hp) {
@@ -132,12 +130,16 @@ void player_draw(const Player *p) {
         if (blink) color = 0xFF8888FF;  /* Light red tint */
     }
 
-    /* Player body: white square */
-    int px = (int)(p->x - PLAYER_RADIUS);
-    int py = (int)(p->y - PLAYER_RADIUS);
-    int ps = (int)(PLAYER_RADIUS * 2);
+    /* Player body: white square — converted to screen space with zoom */
+    float spx = w2sx(p->x);
+    float spy = w2sy(p->y);
+    int ps = (int)(w2ss(PLAYER_RADIUS * 2));
+    int pr = (int)(w2ss(PLAYER_RADIUS));
+    int px = (int)(spx - pr);
+    int py = (int)(spy - pr);
     render_rect_i(px, py, ps, ps, color);
 
     /* Small direction indicator: tiny dot at top */
-    render_rect_i((int)p->x - 2, py - 3, 4, 3, COLOR_CYAN);
+    int dot = (int)(w2ss(2.0f)); if (dot < 1) dot = 1;
+    render_rect_i((int)spx - dot, py - (int)(w2ss(3.0f)), dot*2, (int)(w2ss(3.0f)), COLOR_CYAN);
 }

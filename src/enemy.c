@@ -23,9 +23,9 @@ typedef struct {
 } EnemyStats;
 
 static const EnemyStats k_base_stats[ENEMY_TYPE_COUNT] = {
-    /* NORMAL */ { 60.0f,  30,  8, ENEMY_RADIUS_NORMAL, 5  },
-    /* FAST   */ { 110.0f, 15,  5, ENEMY_RADIUS_FAST,   3  },
-    /* TANK   */ { 30.0f, 120, 18, ENEMY_RADIUS_TANK,   15 },
+    /* NORMAL */ { 60.0f,  30,  8, ENEMY_RADIUS_NORMAL, 7  },
+    /* FAST   */ { 110.0f, 15,  5, ENEMY_RADIUS_FAST,   4  },
+    /* TANK   */ { 30.0f, 120, 18, ENEMY_RADIUS_TANK,   20 },
 };
 
 /* Colors per enemy type */
@@ -57,9 +57,9 @@ Enemy *enemy_spawn(EnemyType type, float x, float y, float elapsed) {
             e->active = 1;
             e->radius = s->radius;
 
-            /* Apply difficulty scaling based on elapsed time */
-            float hp_mult    = 1.0f + elapsed * 0.005f;
-            float speed_mult = 1.0f + elapsed * 0.002f;
+            /* Apply difficulty scaling based on elapsed time (halved to slow power creep) */
+            float hp_mult    = 1.0f + elapsed * 0.002f;
+            float speed_mult = 1.0f + elapsed * 0.001f;
 
             e->max_hp   = (int)(s->hp * hp_mult);
             e->hp       = e->max_hp;
@@ -100,12 +100,7 @@ void enemy_update_all(float px, float py, float dt) {
             e->y += dy * e->speed * dt;
         }
 
-        /* Keep enemies within a slightly larger area than screen */
-        /* (they can go slightly off-screen to approach from edges) */
-        if (e->x < -50.0f) e->x = -50.0f;
-        if (e->x > SCREEN_W + 50.0f) e->x = SCREEN_W + 50.0f;
-        if (e->y < -50.0f) e->y = -50.0f;
-        if (e->y > SCREEN_H + 50.0f) e->y = SCREEN_H + 50.0f;
+        /* Infinite world: no position clamp needed */
     }
 }
 
@@ -116,22 +111,25 @@ void enemy_draw_all(void) {
         const Enemy *e = &g_enemies[i];
         if (!e->active) continue;
 
-        /* Only draw if on screen */
-        if (e->x < -e->radius || e->x > SCREEN_W + e->radius) continue;
-        if (e->y < -e->radius || e->y > SCREEN_H + e->radius) continue;
+        /* Frustum cull: skip if outside viewport (accounting for zoom) */
+        float sx = w2sx(e->x);
+        float sy = w2sy(e->y);
+        float sr = w2ss(e->radius);
+        if (sx < -sr || sx > SCREEN_W + sr) continue;
+        if (sy < -sr || sy > SCREEN_H + sr) continue;
 
         unsigned int color = k_enemy_colors[e->type];
-        int r = (int)e->radius;
-        render_rect_i((int)(e->x - r), (int)(e->y - r), r*2, r*2, color);
+        int r = (int)sr;
+        render_rect_i((int)(sx - r), (int)(sy - r), r*2, r*2, color);
 
         /* HP bar above enemy (only if damaged) */
         if (e->hp < e->max_hp) {
-            int bx = (int)(e->x - r);
-            int by = (int)(e->y - r - 5);
+            int bx = (int)(sx - r);
+            int by = (int)(sy - r - w2ss(5.0f));
             int bw = r * 2;
-            render_rect_i(bx, by, bw, 3, 0xFF222222);
+            render_rect_i(bx, by, bw, 2, 0xFF222222);
             int fill = (e->hp * bw) / e->max_hp;
-            render_rect_i(bx, by, fill, 3, 0xFF00CC44);
+            render_rect_i(bx, by, fill, 2, 0xFF00CC44);
         }
     }
 }
@@ -154,15 +152,19 @@ void enemy_spawn_manager(float px, float py, float elapsed, float dt) {
     if (count > 4) count = 4;
 
     for (int i = 0; i < count; i++) {
-        /* Spawn off-screen at a random edge */
+        /* Spawn just outside the player's viewport on a random edge */
         float sx, sy;
+        float margin = 20.0f;
+        float half_w = SCREEN_W * 0.5f + margin;
+        float half_h = SCREEN_H * 0.5f + margin;
         int edge = rand_int(0, 3);
         switch (edge) {
-            case 0: sx = rand_float() * SCREEN_W; sy = -20.0f;           break;
-            case 1: sx = rand_float() * SCREEN_W; sy = SCREEN_H + 20.0f; break;
-            case 2: sx = -20.0f;           sy = rand_float() * SCREEN_H; break;
-            default:sx = SCREEN_W + 20.0f; sy = rand_float() * SCREEN_H; break;
+            case 0: sx = px + rand_float() * SCREEN_W - SCREEN_W*0.5f; sy = py - half_h; break;
+            case 1: sx = px + rand_float() * SCREEN_W - SCREEN_W*0.5f; sy = py + half_h; break;
+            case 2: sx = px - half_w; sy = py + rand_float() * SCREEN_H - SCREEN_H*0.5f; break;
+            default:sx = px + half_w; sy = py + rand_float() * SCREEN_H - SCREEN_H*0.5f; break;
         }
+        /* No clamp needed — infinite world */
 
         /* Choose type based on elapsed time */
         EnemyType type;

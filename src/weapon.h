@@ -114,6 +114,7 @@ extern LevelUpChoice g_levelup_choices[LEVELUP_CHOICES];
 
 void weapon_init(void);
 void weapon_update_all(float px, float py, float dt);
+void weapon_draw_drones(float px, float py); /* Draw drone body sprites */
 void weapon_add(WeaponType type);
 
 /* Upgrade a weapon by 1 level (handles all stat scaling + threshold unlocks) */
